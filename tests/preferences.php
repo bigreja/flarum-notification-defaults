@@ -16,7 +16,7 @@ foreach ([null, '[]', '{}'] as $raw) {
         throw new RuntimeException('Empty account failed');
     }
 }
-foreach (['invalid', '[1]', 'null'] as $raw) {
+foreach (['invalid', '[1]', 'null', '{"external":123456789012345678901}', '{"n":1e9999}', json_encode(['x'=>str_repeat('x', 65530)])] as $raw) {
     if (Preferences::merge($raw, $changes, true) !== null) {
         throw new RuntimeException('Invalid record overwritten');
     }

@@ -1,0 +1,13 @@
+.SBDefaults {
+  padding-block: 20px;
+  &-scroll { overflow: auto; max-height: 60vh; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid var(--control-bg); text-align: left; }
+  thead th { position: sticky; top: 0; background: var(--control-bg); z-index: 1; }
+  td { white-space: nowrap; }
+  td.is-selected { background: var(--control-bg); }
+  input { vertical-align: middle; margin-inline-start: 10px; width: 16px; height: 16px; }
+  .FormControl { display: inline-block; width: auto; }
+  &-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block: 16px; }
+  [role=status] { font-weight: bold; margin-top: 16px; }
+}

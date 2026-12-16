@@ -1,110 +1,163 @@
 ;(() => {
-  const app = flarum.core.compat['admin/app'];
-  const Page = flarum.core.compat['admin/components/ExtensionPage'];
-  const id = 'superbraga-notification-defaults';
-  const labels = {
-    alert: 'Web', email: 'Email', push: 'Push',
-    postMentioned: 'Someone replies to my post', userMentioned: 'Someone mentions me',
-    postLiked: 'Someone likes my post', newPost: 'New post in a followed discussion',
-    discussionRenamed: 'My discussion is renamed', discussionLocked: 'My discussion is locked'
-  };
-  const label = key => Object.hasOwn(labels, key) ? labels[key] : key.replace(/([a-z])([A-Z])/g, '$1 $2');
+  const app = flarum.reg.get('core', 'admin/app');
+  const Page = flarum.reg.get('core', 'admin/components/ExtensionPage');
+  const {Admin} = flarum.reg.get('core', 'common/extenders');
+  const prefix = 'superbraga-notification-defaults.admin.';
+  const t = (id, args = {}) => app.translator.trans(prefix + id, args, true);
+  const label = id => app.translator.translations[prefix + 'labels.' + id]
+    ? t('labels.' + id) : id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
+  const state = active => t(active ? 'enabled' : 'disabled');
 
   class Defaults extends Page {
     oninit(vnode) {
       super.oninit(vnode);
       this.url = app.forum.attribute('apiUrl') + '/sb-notifications';
       this.selected = new Set();
-      this.status = 'Loading preferences…';
+      this.status = t('loading');
       app.request({method: 'GET', url: this.url}).then(data => {
         this.rules = {...data.rules};
-        this.cells = Object.entries(data.matrix);
+        this.matrix = data.matrix;
+        const cells = Object.values(data.matrix);
+        this.types = [...new Set(cells.map(c => c[0]))];
+        this.drivers = [...new Set(cells.map(c => c[1]))];
+        this.mode = 'missing';
         this.status = '';
-      }).catch(() => this.status = 'Could not load preferences. Reload to retry.').finally(m.redraw);
+      }).catch(() => this.status = t('load_failed')).finally(() => m.redraw());
     }
 
-    async run(mode) {
+    onremove(vnode) {
+      this.closed = true;
+      super.onremove?.(vnode);
+    }
+
+    resetPreview() {
+      this.preview = null;
+      this.status = '';
+    }
+
+    async save() {
       if (this.busy) return;
-      const save = mode === 'save';
-      const changes = save ? {...this.rules} : Object.fromEntries([...this.selected].map(k => [k, this.rules[k]]));
-      const summary = Object.entries(changes).map(([k,v]) => k + ' → ' + (v ? 'On' : 'Off')).join('\n');
-      if (!save && !confirm((mode === 'missing' ? 'Fill missing values' : 'Overwrite even saved choices') +
-        ' for all existing accounts? This cannot be undone here.\n\n' + summary)) return;
       this.busy = true;
-      let cursor = 0, updated = 0, skipped = 0;
-      this.status = 'Working…';
+      this.status = t('saving');
       try {
-        do {
-          const result = await app.request({method: 'POST', url: this.url, body: {mode, changes, cursor, confirm: mode}});
-          if (save) {
-            this.status = 'Registration defaults saved.';
-            break;
-          }
-          cursor = result.cursor;
-          updated += result.updated;
-          skipped += result.skipped;
-          this.status = (result.done ? 'Complete. ' : 'Working… ') + updated + ' accounts updated, ' + skipped + ' unreadable records skipped.';
-          m.redraw();
-          if (result.done) {
-            this.selected.clear();
-            break;
-          }
-        } while (true);
+        await app.request({method: 'POST', url: this.url, body: {mode: 'save', changes: {...this.rules}}});
+        this.status = t('saved');
+        this.rulesChanged = false;
       } catch {
-        this.status = save ? 'Save failed. Reload to check.' : 'Stopped. Earlier batches may have been committed. Retry to finish.';
+        this.status = t('save_failed');
       } finally {
         this.busy = false;
         m.redraw();
       }
     }
 
-    content() {
-      if (!this.cells) return m('.container', this.status);
-      const types = [...new Set(this.cells.map(([,c]) => c[0]))];
-      const drivers = [...new Set(this.cells.map(([,c]) => c[1]))];
-      const button = (text, mode, style) => m('button.Button' + style, {
-        disabled: this.busy || (mode !== 'save' && !this.selected.size),
-        onclick: () => this.run(mode)
-      }, text);
-      return m('.container', {style: {paddingTop: '24px', overflowX: 'auto'}}, [
-        m('h2', 'Notification defaults'),
-        m('p', 'Choose On or Off to set a registration default. Inherit leaves the setting to Flarum.'),
-        m('p', 'Tick the boxes beside specific values to apply them to existing accounts. Bulk changes use the displayed values, even before saving.'),
-        m('table', {style: {width: '100%', marginBottom: '20px'}}, [
-          m('thead', m('tr', [m('th', 'Notification'), ...drivers.map(d => m('th', label(d)))])),
-          m('tbody', types.map(t => m('tr', [
-            m('th', {scope: 'row', title: t}, label(t)),
-            ...drivers.map(d => {
-              const cell = this.cells.find(([,c]) => c[0] === t && c[1] === d);
-              if (!cell) return m('td', '—');
-              const [key, [,,fallback]] = cell;
-              const name = label(t) + ' / ' + label(d);
-              return m('td', {style: {padding: '7px', whiteSpace: 'nowrap'}}, [
-                m('select.FormControl', {
-                  style: {display: 'inline-block', width: 'auto'}, disabled: this.busy,
-                  'aria-label': name, value: String(this.rules[key] ?? ''),
-                  onchange: e => {
-                    if (e.target.value === '') {
-                      delete this.rules[key];
-                      this.selected.delete(key);
-                    } else this.rules[key] = e.target.value === 'true';
-                    this.status = '';
-                  }
-                }, [m('option', {value: ''}, 'Inherit (' + (fallback ? 'On' : 'Off') + ')'),
-                    m('option', {value: 'true'}, 'On'), m('option', {value: 'false'}, 'Off')]),
-                ' ', m('input', {type: 'checkbox', 'aria-label': 'Apply to existing accounts: ' + name,
-                  disabled: this.busy || !(key in this.rules), checked: this.selected.has(key),
-                  onchange: e => e.target.checked ? this.selected.add(key) : this.selected.delete(key)})
-              ]);
-            })
-          ])))
+    async batch(preview) {
+      if (this.busy || !this.selected.size || (!preview && !this.preview?.changed)) return;
+      const mode = this.mode;
+      const changes = Object.fromEntries([...this.selected].map(k => [k, this.rules[k]]));
+      if (!preview && !confirm(t('confirm', {count: this.preview.changed}) + '\n' + t(mode) + '\n\n' +
+        Object.entries(changes).map(([key, value]) => {
+          const [type, driver] = this.matrix[key];
+          return label(type) + ' / ' + label(driver) + ' → ' + state(value);
+        }).join('\n'))) return;
+
+      let end = preview ? null : this.preview.end;
+      let cursor = 0, changed = 0, scanned = 0, skipped = 0;
+      this.resetPreview();
+      this.busy = true;
+      this.status = t(preview ? 'checking' : 'applying');
+      try {
+        while (!this.closed) {
+          const body = {mode, changes, cursor, end, preview};
+          if (!preview) body.confirm = mode;
+          const result = await app.request({method: 'POST', url: this.url, body});
+          if (!result.done && !(result.cursor > cursor)) throw new Error('Invalid batch cursor');
+          end = result.end;
+          cursor = result.cursor;
+          scanned += result.scanned;
+          changed += result.changed;
+          skipped += result.skipped;
+          this.status = t(preview ? 'estimate' : 'result', {scanned, changed, skipped});
+          if (result.done) {
+            if (preview) this.preview = {end, changed};
+            else this.selected.clear();
+            break;
+          }
+          m.redraw();
+        }
+      } catch {
+        this.status = t(preview ? 'preview_failed' : 'stopped');
+      } finally {
+        this.busy = false;
+        m.redraw();
+      }
+    }
+
+    cell(type, driver) {
+      const key = 'notify_' + type + '_' + driver;
+      if (!this.matrix[key]) return m('td', '—');
+      const name = label(type) + ' / ' + label(driver);
+      const selected = this.selected.has(key);
+      return m('td', {className: selected ? 'is-selected' : ''}, [
+        m('select.FormControl', {
+          disabled: this.busy, 'aria-label': name, value: String(this.rules[key] ?? ''),
+          onchange: e => {
+            this.resetPreview();
+            this.rulesChanged = true;
+            if (e.target.value === '') {
+              delete this.rules[key];
+              this.selected.delete(key);
+            } else this.rules[key] = e.target.value === 'true';
+          }
+        }, [
+          m('option', {value: ''}, t('inherit', {value: state(this.matrix[key][2])})),
+          m('option', {value: 'true'}, state(true)),
+          m('option', {value: 'false'}, state(false))
         ]),
-        button('Save registration defaults', 'save', '.Button--primary'), ' ',
-        button('Fill missing values', 'missing', ''), ' ',
-        button('Overwrite selected values', 'overwrite', '.Button--danger'),
+        m('input', {type: 'checkbox', 'aria-label': t('select') + ' ' + name, title: t('select'),
+          disabled: this.busy || !(key in this.rules), checked: selected,
+          onchange: e => {
+            this.resetPreview();
+            if (e.target.checked) this.selected.add(key);
+            else this.selected.delete(key);
+          }})
+      ]);
+    }
+
+    content() {
+      if (!this.matrix) return m('.container', this.status);
+      const button = (name, action, disabled, style = '') => m('button.Button' + style, {
+        type: 'button', disabled: this.busy || disabled, onclick: action
+      }, t(name));
+      return m('.container.SBDefaults', [
+        m('h2', t('title')),
+        m('p', t('help')),
+        m('.SBDefaults-scroll', m('table', [
+          m('thead', m('tr', [m('th', t('notification')), ...this.drivers.map(d => m('th', {scope: 'col'}, label(d)))])),
+          m('tbody', this.types.map(type => m('tr', [
+            m('th', {scope: 'row', title: type}, label(type)),
+            ...this.drivers.map(d => this.cell(type, d))
+          ])))
+        ])),
+        m('.SBDefaults-actions', [
+          button('save', () => this.save(), !this.rulesChanged, '.Button--primary'),
+          this.rulesChanged && m('span', t('unsaved'))
+        ]),
+        m('h2', t('existing')),
+        m('p', t('instructions')),
+        m('.SBDefaults-actions', [
+          m('select.FormControl', {'aria-label': t('existing'), value: this.mode, disabled: this.busy,
+            onchange: e => { this.mode = e.target.value; this.resetPreview(); }
+          }, ['missing', 'overwrite'].map(mode => m('option', {value: mode}, t(mode)))),
+          m('strong', t('selected', {count: this.selected.size})),
+          button('preview', () => this.batch(true), !this.selected.size),
+          button('apply', () => this.batch(false), !this.preview?.changed, '.Button--danger')
+        ]),
+        this.mode === 'overwrite' && m('.Alert.Alert--error', t('warning')),
         m('p', {role: 'status'}, this.status)
       ]);
     }
   }
-  app.initializers.add(id, () => app.extensionData.for(id).registerPage(Defaults));
+
+  module.exports = {extend: [new Admin().page(Defaults)]};
 })();

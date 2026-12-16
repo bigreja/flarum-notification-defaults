@@ -1,12 +1,28 @@
 {
-  "name": "superbraga/flarum-notification-defaults",
-  "description": "Set notification defaults and selectively update existing Flarum accounts.",
-  "type": "flarum-extension",
-  "license": "proprietary",
-  "require": {"php": "^8.1", "flarum/core": "^1.8"},
-  "autoload": {"psr-4": {"Superbraga\\Notifications\\": "src/"}},
-  "extra": {"flarum-extension": {
-    "title": "Notification Defaults",
-    "icon": {"name": "fas fa-bell", "backgroundColor": "#ad1732", "color": "#fff"}
-  }}
+    "name": "superbraga/flarum-notification-defaults",
+    "description": "Set notification defaults and selectively update existing Flarum accounts.",
+    "type": "flarum-extension",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.3",
+        "flarum/core": "^2.0.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Superbraga\\Notifications\\": "src/"
+        }
+    },
+    "extra": {
+        "flarum-extension": {
+            "title": "Notification Defaults",
+            "icon": {
+                "name": "fas fa-bell",
+                "backgroundColor": "#ad1732",
+                "color": "#fff"
+            },
+            "optional-dependencies": [
+                "fof/default-user-preferences"
+            ]
+        }
+    }
 }

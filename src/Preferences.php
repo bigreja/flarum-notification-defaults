@@ -7,7 +7,13 @@ final class Preferences
     // Null represents an unreadable record. Never replace it with an empty map.
     public static function merge(?string $raw, array $changes, bool $overwrite): ?string
     {
-        $map = json_decode($raw ?? '{}');
+        $source = $raw ?? '{}';
+        $map = json_decode($source);
+        // Re-encoding a very large integer as a float could damage unrelated settings.
+        if (preg_match('/[0-9]{19}/', $source)
+            && json_decode($source, true) !== json_decode($source, true, 512, JSON_BIGINT_AS_STRING)) {
+            return null;
+        }
         if ($map === []) {
             $map = new \stdClass();
         }
@@ -22,6 +28,10 @@ final class Preferences
             $map->$key = $value;
             $dirty = true;
         }
-        return $dirty ? json_encode($map, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION) : $raw ?? '{}';
+        if (!$dirty) {
+            return $source;
+        }
+        $json = json_encode($map, JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $json === false || strlen($json) > 65535 ? null : $json;
     }
 }
